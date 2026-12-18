@@ -1,0 +1,22 @@
+{
+  "name": "imovies",
+  "version": "1.0.0",
+  "description": "IMovies - Complete Full-Stack MERN Movie Ticket Booking Platform",
+  "private": true,
+  "scripts": {
+    "install:all": "npm install && npm --prefix server install && npm --prefix client install",
+    "dev": "concurrently -n SERVER,CLIENT -c magenta,cyan \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "dev:public": "concurrently -n SERVER,CLIENT,TUNNEL -c magenta,cyan,green \"npm --prefix server run dev\" \"npm --prefix client run dev\" \"node server/scripts/publicTunnel.js\"",
+    "tunnel": "node server/scripts/publicTunnel.js",
+    "server": "npm --prefix server run dev",
+    "client": "npm --prefix client run dev",
+    "start": "npm --prefix server start",
+    "build": "npm --prefix client run build",
+    "seed": "npm --prefix server run seed",
+    "test": "npm --prefix server test"
+  },
+  "devDependencies": {
+    "cloudflared": "^0.9.0",
+    "concurrently": "^9.1.2"
+  }
+}

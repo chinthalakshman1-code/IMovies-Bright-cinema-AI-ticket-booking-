@@ -1,0 +1,53 @@
+services:
+  - type: web
+    name: imovies-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: CLIENT_URL
+        sync: false
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: JWT_EXPIRE
+        value: 1d
+      - key: JWT_REFRESH_EXPIRE
+        value: 7d
+      - key: QR_SIGNING_SECRET
+        generateValue: true
+      - key: ADMIN_NAME
+        value: IMovies Admin
+      - key: ADMIN_EMAIL
+        value: admin@imovies.local
+      - key: ADMIN_PHONE
+        value: "9000000000"
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: EMAIL_HOST
+        sync: false
+      - key: EMAIL_PORT
+        value: "587"
+      - key: EMAIL_USER
+        sync: false
+      - key: EMAIL_PASS
+        sync: false
+      - key: EMAIL_FROM
+        value: IMovies <noreply@imovies.app>
