@@ -5,6 +5,11 @@ const Movie = require('./models/Movie');
 const User = require('./models/User');
 const { seedDatabase } = require('./seed');
 const { releaseExpiredReservations } = require('./services/seatService');
+const {
+  ensurePublicTunnel,
+  isLocalDevEnvironment,
+  cleanupOnExit,
+} = require('./services/tunnelService');
 
 let reservationCleanupInterval = null;
 
@@ -46,11 +51,15 @@ const startServer = async () => {
     if (lanIps.length > 0) {
       console.log(`Mobile LAN Access: http://${lanIps[0]}:5173`);
     }
+    if (isLocalDevEnvironment()) {
+      ensurePublicTunnel({ waitForUrlMs: 0 }).catch(() => {});
+    }
   });
 
   const shutdown = (signal) => {
     console.log(`${signal} received. Shutting down gracefully...`);
     if (reservationCleanupInterval) clearInterval(reservationCleanupInterval);
+    cleanupOnExit();
     server.close(() => {
       process.exit(0);
     });

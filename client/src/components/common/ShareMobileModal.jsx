@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import {
   Smartphone,
   Copy,
@@ -10,9 +10,11 @@ import {
   Globe,
   Wifi,
   RefreshCw,
+  Sparkles,
+  ExternalLink,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import api from '../../services/api';
+import api, { getErrorMessage } from '../../services/api';
 import { useVoiceAssistant } from '../../context/VoiceAssistantContext';
 
 const CUSTOM_PUBLIC_URL_KEY = 'imovies_custom_public_url';
@@ -32,6 +34,9 @@ const isLocalHostname = (hostname = '') => {
   );
 };
 
+const isEphemeralTunnelHost = (hostname = '') =>
+  /\.(trycloudflare\.com|lhr\.life|loca\.lt|ngrok-free\.app|ngrok\.io)$/i.test(hostname);
+
 const isValidHttpUrl = (val = '') => {
   try {
     const parsed = new URL(val.trim());
@@ -41,17 +46,33 @@ const isValidHttpUrl = (val = '') => {
   }
 };
 
+const readSavedCustomUrl = () => {
+  try {
+    const saved = localStorage.getItem(CUSTOM_PUBLIC_URL_KEY) || '';
+    if (!saved || !isValidHttpUrl(saved)) return '';
+    const { hostname } = new URL(saved);
+    // Do not retain expired ephemeral tunnel URLs from old sessions
+    if (isEphemeralTunnelHost(hostname)) {
+      localStorage.removeItem(CUSTOM_PUBLIC_URL_KEY);
+      return '';
+    }
+    return saved.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+};
+
 const ShareMobileModal = () => {
   const { shareModalOpen, setShareModalOpen } = useVoiceAssistant();
   const [netInfo, setNetInfo] = useState(null);
   const [copied, setCopied] = useState(false);
   const [linkMode, setLinkMode] = useState('auto'); // 'auto' | 'lan'
-  const [customOrigin, setCustomOrigin] = useState(
-    () => localStorage.getItem(CUSTOM_PUBLIC_URL_KEY) || ''
-  );
+  const [customOrigin, setCustomOrigin] = useState(readSavedCustomUrl);
   const [editingCustom, setEditingCustom] = useState(false);
   const [customInput, setCustomInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [startingTunnel, setStartingTunnel] = useState(false);
+  const autoStartTriedRef = useRef(false);
 
   const browserIsPublic =
     typeof window !== 'undefined' && !isLocalHostname(window.location.hostname);
@@ -79,6 +100,8 @@ const ShareMobileModal = () => {
     linkMode !== 'lan' &&
     isValidHttpUrl(activeBaseUrl) &&
     !isLocalHostname(new URL(activeBaseUrl).hostname);
+  const isTemporaryTunnel =
+    isPublicShare && isEphemeralTunnelHost(new URL(activeBaseUrl).hostname);
 
   const fetchNetworkInfo = async (targetUrlOverride = '') => {
     setLoading(true);
@@ -91,17 +114,63 @@ const ShareMobileModal = () => {
       }
       const { data } = await api.get('/network-info', { params });
       setNetInfo(data);
+      return data;
     } catch {
-      // ignore initial error
+      return null;
     } finally {
       setLoading(false);
     }
   };
 
+  const handleStartOrRotateTunnel = async (forceNew = false, silent = false) => {
+    setStartingTunnel(true);
+    try {
+      const { data } = await api.post('/network-info/start-tunnel', {
+        forceNew,
+        clientOrigin: window.location.origin,
+      });
+      setNetInfo(data);
+      setLinkMode('auto');
+      if (!silent && data?.publicUrl) {
+        toast.success(
+          forceNew
+            ? 'New any-network mobile link created!'
+            : 'Any-network mobile link is ready!'
+        );
+      }
+    } catch (err) {
+      if (!silent) {
+        toast.error(getErrorMessage(err, 'Could not start public link right now.'));
+      }
+    } finally {
+      setStartingTunnel(false);
+    }
+  };
+
   useEffect(() => {
-    if (!shareModalOpen) return;
-    fetchNetworkInfo();
-  }, [shareModalOpen]);
+    if (!shareModalOpen) {
+      autoStartTriedRef.current = false;
+      return;
+    }
+    let mounted = true;
+    (async () => {
+      const info = await fetchNetworkInfo();
+      if (
+        mounted &&
+        info &&
+        !info.publicUrl &&
+        !browserIsPublic &&
+        info.localTunnelSupported &&
+        !autoStartTriedRef.current
+      ) {
+        autoStartTriedRef.current = true;
+        handleStartOrRotateTunnel(false, true);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [shareModalOpen, browserIsPublic]);
 
   // Refresh QR image whenever the active shareUrl updates
   useEffect(() => {
@@ -179,7 +248,9 @@ const ShareMobileModal = () => {
               </h2>
               <p className="text-xs text-slate-500">
                 {isPublicShare
-                  ? 'Works from ANY network (4G/5G mobile data & any Wi-Fi)'
+                  ? 'Works on ANY network (4G/5G mobile data & any Wi-Fi)'
+                  : startingTunnel
+                  ? 'Generating live any-network HTTPS link...'
                   : 'Currently using local Wi-Fi link'}
               </p>
             </div>
@@ -195,19 +266,40 @@ const ShareMobileModal = () => {
 
         {/* Network Scope Banner */}
         {isPublicShare ? (
-          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-semibold">
-              <Globe className="h-4 w-4 text-emerald-600 shrink-0" />
-              Any-Network Link Active
-            </span>
-            {netInfo?.lanUrl && !browserIsPublic && (
-              <button
-                type="button"
-                onClick={() => setLinkMode(linkMode === 'lan' ? 'auto' : 'lan')}
-                className="text-[11px] font-bold underline text-emerald-700 hover:text-emerald-900"
-              >
-                Switch to LAN
-              </button>
+          <div className="space-y-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <Globe className="h-4 w-4 text-emerald-600 shrink-0" />
+                {isTemporaryTunnel ? 'Any-Network Tunnel Active' : 'Permanent Public Link Active'}
+              </span>
+              <div className="flex items-center gap-2.5">
+                {netInfo?.localTunnelSupported && !browserIsPublic && (
+                  <button
+                    type="button"
+                    disabled={startingTunnel}
+                    onClick={() => handleStartOrRotateTunnel(true)}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#E11D48] hover:underline disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${startingTunnel ? 'animate-spin' : ''}`} />
+                    {startingTunnel ? 'Creating...' : 'New Link'}
+                  </button>
+                )}
+                {netInfo?.lanUrl && !browserIsPublic && (
+                  <button
+                    type="button"
+                    onClick={() => setLinkMode(linkMode === 'lan' ? 'auto' : 'lan')}
+                    className="text-[11px] font-bold underline text-emerald-700 hover:text-emerald-900"
+                  >
+                    Switch to LAN
+                  </button>
+                )}
+              </div>
+            </div>
+            {isTemporaryTunnel && (
+              <p className="text-[11px] text-emerald-800 leading-relaxed">
+                This live link works on any mobile 4G/5G or Wi-Fi while your PC is on. For a link
+                that stays live even when your PC is shut down, host on Vercel + Render.
+              </p>
             )}
           </div>
         ) : (
@@ -215,7 +307,9 @@ const ShareMobileModal = () => {
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-bold">
                 <Wifi className="h-4 w-4 text-amber-600 shrink-0" />
-                Same Wi-Fi Only ({netInfo?.lanIp || 'Local'})
+                {startingTunnel
+                  ? 'Connecting Public Link...'
+                  : `Same Wi-Fi Only (${netInfo?.lanIp || 'Local'})`}
               </span>
               <div className="flex items-center gap-2">
                 {netInfo?.publicUrl && (
@@ -229,35 +323,39 @@ const ShareMobileModal = () => {
                 )}
                 <button
                   type="button"
-                  onClick={() => fetchNetworkInfo()}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 hover:underline"
-                  title="Check again for active public tunnel"
+                  disabled={startingTunnel || loading}
+                  onClick={() =>
+                    netInfo?.localTunnelSupported
+                      ? handleStartOrRotateTunnel(true)
+                      : fetchNetworkInfo()
+                  }
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold hover:bg-slate-800 disabled:opacity-50"
                 >
-                  <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
-                  Refresh
+                  <Sparkles className={`h-3 w-3 ${startingTunnel ? 'animate-spin' : ''}`} />
+                  {startingTunnel ? 'Starting...' : 'Get Any-Network Link'}
                 </button>
               </div>
             </div>
             <p className="text-[11px] text-amber-800 leading-relaxed">
-              For access on mobile data / other networks, run{' '}
-              <code className="px-1 py-0.5 rounded bg-amber-100 font-mono font-semibold">
-                npm run dev:public
-              </code>{' '}
-              or open via your deployed Vercel URL.
+              Click <strong>Get Any-Network Link</strong> to generate an HTTPS link for 4G/5G phones,
+              or paste your deployed <strong>Vercel</strong> URL below for 24/7 cloud access.
             </p>
           </div>
         )}
 
         <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-col items-center text-center space-y-2.5">
-          {netInfo?.qrDataUrl ? (
+          {netInfo?.qrDataUrl && !startingTunnel ? (
             <img
               src={netInfo.qrDataUrl}
               alt="Scan to open IMovies on mobile"
               className="w-44 h-44 rounded-xl bg-white p-2 border border-slate-200 shadow-sm"
             />
           ) : (
-            <div className="w-44 h-44 flex items-center justify-center text-slate-400">
+            <div className="w-44 h-44 flex flex-col items-center justify-center text-slate-400 gap-2">
               <QrCode className="h-12 w-12 animate-pulse" />
+              <span className="text-[11px] font-medium">
+                {startingTunnel ? 'Preparing public QR...' : 'Loading QR...'}
+              </span>
             </div>
           )}
           <p className="text-xs text-slate-600">
@@ -281,7 +379,7 @@ const ShareMobileModal = () => {
                 }}
                 className="text-[11px] font-semibold text-[#E11D48] hover:underline"
               >
-                {editingCustom ? 'Cancel' : 'Set Custom Public URL'}
+                {editingCustom ? 'Cancel' : 'Set Custom Vercel/Public URL'}
               </button>
             )}
           </div>
@@ -310,6 +408,15 @@ const ShareMobileModal = () => {
               value={shareUrl}
               className="flex-1 bg-slate-100 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-800"
             />
+            <a
+              href={shareUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="px-2.5 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center"
+              title="Open link in browser"
+            >
+              <ExternalLink className="h-4 w-4" />
+            </a>
             <button
               onClick={handleCopy}
               className="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"

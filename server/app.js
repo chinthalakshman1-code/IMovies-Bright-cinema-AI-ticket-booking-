@@ -1,7 +1,5 @@
 const express = require('express');
 const os = require('os');
-const fs = require('fs');
-const path = require('path');
 const QRCode = require('qrcode');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -13,6 +11,11 @@ const env = require('./config/env');
 const { apiLimiter } = require('./middleware/rateLimiter');
 const { sanitizeRequest } = require('./middleware/validate');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
+const {
+  readActiveTunnelUrl,
+  ensurePublicTunnel,
+  isLocalDevEnvironment,
+} = require('./services/tunnelService');
 
 const authRoutes = require('./routes/authRoutes');
 const movieRoutes = require('./routes/movieRoutes');
@@ -141,19 +144,7 @@ const isLocalOrPrivateUrl = (value) => {
   }
 };
 
-const readActiveTunnelUrl = () => {
-  try {
-    const tunnelFile = path.resolve(__dirname, '.tunnel-url.json');
-    if (!fs.existsSync(tunnelFile)) return '';
-    const data = JSON.parse(fs.readFileSync(tunnelFile, 'utf8'));
-    return isValidHttpUrl(data?.publicUrl) ? data.publicUrl.trim().replace(/\/+$/, '') : '';
-  } catch {
-    return '';
-  }
-};
-
-// Mobile, LAN & Any-Network Public Share Discovery
-app.get('/api/network-info', async (req, res) => {
+const buildNetworkInfoPayload = async (req) => {
   const interfaces = os.networkInterfaces();
   const addresses = [];
   for (const [name, list] of Object.entries(interfaces)) {
@@ -172,7 +163,7 @@ app.get('/api/network-info', async (req, res) => {
     ? `http://${preferred.address}:${clientPort}`
     : allowedOrigins.find((o) => !o.includes('*')) || 'http://localhost:5173';
 
-  const requestedOrigin = normalizeOrigin(String(req.query.clientOrigin || ''));
+  const requestedOrigin = normalizeOrigin(String(req.query.clientOrigin || req.body?.clientOrigin || ''));
   const headerOrigin = normalizeOrigin(String(req.get('origin') || ''));
   const forwardedHost = String(req.get('x-forwarded-host') || '').split(',')[0].trim();
   const forwardedProto = String(req.get('x-forwarded-proto') || 'https').split(',')[0].trim();
@@ -193,7 +184,7 @@ app.get('/api/network-info', async (req, res) => {
   const mobileUrl = publicUrl || lanUrl;
   const isPublicAccess = Boolean(publicUrl);
 
-  const customTarget = String(req.query.target || '').trim();
+  const customTarget = String(req.query.target || req.body?.target || '').trim();
   const qrTarget =
     customTarget && customTarget.length <= 500 && isValidHttpUrl(customTarget)
       ? customTarget
@@ -205,19 +196,47 @@ app.get('/api/network-info', async (req, res) => {
     color: { dark: '#0F172A', light: '#FFFFFF' },
   });
 
-  res.json({
+  return {
     success: true,
     lanIp: preferred?.address || null,
     lanUrl,
     publicUrl: publicUrl || null,
     tunnelActive: Boolean(activeTunnelUrl),
+    localTunnelSupported: isLocalDevEnvironment(),
     accessScope: isPublicAccess ? 'public' : 'lan',
     isPublicAccess,
     addresses,
     mobileUrl,
     qrTarget,
     qrDataUrl,
-  });
+  };
+};
+
+// Mobile, LAN & Any-Network Public Share Discovery
+app.get('/api/network-info', async (req, res) => {
+  res.json(await buildNetworkInfoPayload(req));
+});
+
+// Start or Rotate Any-Network Public Tunnel on Demand (Local Dev)
+app.post('/api/network-info/start-tunnel', async (req, res) => {
+  if (!isLocalDevEnvironment()) {
+    return res.json(await buildNetworkInfoPayload(req));
+  }
+  try {
+    await ensurePublicTunnel({
+      forceNew: Boolean(req.body?.forceNew),
+      waitForUrlMs: 22000,
+    });
+    const payload = await buildNetworkInfoPayload(req);
+    return res.json(payload);
+  } catch (err) {
+    const payload = await buildNetworkInfoPayload(req);
+    return res.status(503).json({
+      ...payload,
+      success: false,
+      message: err.message || 'Unable to open public tunnel right now',
+    });
+  }
 });
 
 // Mount API routes

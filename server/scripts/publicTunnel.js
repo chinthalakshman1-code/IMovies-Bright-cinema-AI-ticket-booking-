@@ -20,7 +20,11 @@ const writeTunnelUrl = (url) => {
   try {
     fs.writeFileSync(
       TUNNEL_FILE,
-      JSON.stringify({ publicUrl: url, updatedAt: new Date().toISOString() }, null, 2),
+      JSON.stringify(
+        { publicUrl: url, pid: process.pid, updatedAt: new Date().toISOString() },
+        null,
+        2
+      ),
       'utf8'
     );
   } catch (err) {
