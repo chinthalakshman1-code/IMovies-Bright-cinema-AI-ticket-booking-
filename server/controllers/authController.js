@@ -63,6 +63,8 @@ const register = asyncHandler(async (req, res) => {
   res.status(201).json({
     success: true,
     message: 'Registration successful',
+    accessToken,
+    refreshToken,
     user: sanitizeUser(user),
   });
 });
@@ -95,6 +97,8 @@ const login = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     message: 'Logged in successfully',
+    accessToken,
+    refreshToken,
     user: sanitizeUser(user),
   });
 });
@@ -108,7 +112,10 @@ const logout = asyncHandler(async (req, res) => {
 });
 
 const refresh = asyncHandler(async (req, res) => {
-  const refreshToken = req.cookies?.imovies_refresh_token;
+  const refreshToken =
+    req.cookies?.imovies_refresh_token ||
+    req.body?.refreshToken ||
+    req.headers['x-refresh-token'];
   if (!refreshToken) {
     throw new AppError('Refresh token missing', 401);
   }
@@ -136,6 +143,8 @@ const refresh = asyncHandler(async (req, res) => {
 
   res.json({
     success: true,
+    accessToken: newAccessToken,
+    refreshToken: newRefreshToken,
     user: sanitizeUser(user),
   });
 });
@@ -195,6 +204,8 @@ const changePassword = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     message: 'Password updated successfully',
+    accessToken,
+    refreshToken,
   });
 });
 
@@ -215,7 +226,12 @@ const forgotPassword = asyncHandler(async (req, res) => {
   user.resetPasswordExpire = new Date(Date.now() + 15 * 60 * 1000);
   await user.save({ validateBeforeSave: false });
 
-  const resetUrl = `${env.clientUrl}/reset-password/${resetToken}`;
+  const primaryClientUrl =
+    env.clientUrl
+      .split(',')
+      .map((s) => s.trim().replace(/\/+$/, ''))
+      .find((s) => s && !s.includes('*')) || 'http://localhost:5173';
+  const resetUrl = `${primaryClientUrl}/reset-password/${resetToken}`;
   await sendPasswordResetEmail(user, resetUrl);
 
   res.json({

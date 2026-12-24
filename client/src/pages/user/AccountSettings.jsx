@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Lock, LogOut, CreditCard } from 'lucide-react';
 import { toast } from 'sonner';
-import api, { getErrorMessage } from '../../services/api';
+import api, { getErrorMessage, setStoredTokens } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 
@@ -36,6 +36,9 @@ const AccountSettings = () => {
         newPassword,
         confirmPassword,
       });
+      if (data?.accessToken || data?.refreshToken) {
+        setStoredTokens(data.accessToken, data.refreshToken);
+      }
       toast.success(data.message);
       setCurrentPassword('');
       setNewPassword('');

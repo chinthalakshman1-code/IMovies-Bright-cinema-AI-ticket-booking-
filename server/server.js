@@ -1,12 +1,32 @@
 const app = require('./app');
 const env = require('./config/env');
 const connectDB = require('./config/db');
+const Movie = require('./models/Movie');
+const User = require('./models/User');
+const { seedDatabase } = require('./seed');
 const { releaseExpiredReservations } = require('./services/seatService');
 
 let reservationCleanupInterval = null;
 
+const ensureDatabaseSeeded = async () => {
+  if (!env.autoSeedOnEmpty || env.nodeEnv === 'test') return;
+  try {
+    const [movieCount, userCount] = await Promise.all([
+      Movie.countDocuments(),
+      User.countDocuments(),
+    ]);
+    if (movieCount === 0 && userCount === 0) {
+      console.log('Empty database detected on startup — running initial IMovies seed...');
+      await seedDatabase({ skipConnect: true, exitWhenDone: false });
+    }
+  } catch (err) {
+    console.error('Auto-seed check warning:', err.message);
+  }
+};
+
 const startServer = async () => {
   await connectDB();
+  await ensureDatabaseSeeded();
 
   // Periodically release any expired seat locks every 60s
   reservationCleanupInterval = setInterval(() => {

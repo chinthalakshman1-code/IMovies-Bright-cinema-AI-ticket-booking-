@@ -9,6 +9,7 @@ const env = {
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
   publicUrl: (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
   mongoUri: process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/imovies',
+  autoSeedOnEmpty: process.env.AUTO_SEED_ON_EMPTY !== 'false',
   jwtSecret: process.env.JWT_SECRET || 'dev_imovies_jwt_secret_change_in_production',
   jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || 'dev_imovies_refresh_secret_change_in_production',
   jwtExpire: process.env.JWT_EXPIRE || '1d',

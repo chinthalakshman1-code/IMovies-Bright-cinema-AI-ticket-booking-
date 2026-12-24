@@ -61,6 +61,9 @@ app.use(
       return callback(new Error('CORS origin not allowed'));
     },
     credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Refresh-Token'],
+    exposedHeaders: ['Content-Disposition'],
   })
 );
 
@@ -81,6 +84,16 @@ app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
 app.use(sanitizeRequest);
 app.use('/api', apiLimiter);
+
+// Root Service Info (useful when opening Render URL directly)
+app.get('/', (req, res) => {
+  res.json({
+    success: true,
+    service: 'IMovies-Bright cinema&AI ticket API',
+    status: 'ok',
+    health: '/api/health',
+  });
+});
 
 // Health Check
 app.get('/api/health', (req, res) => {

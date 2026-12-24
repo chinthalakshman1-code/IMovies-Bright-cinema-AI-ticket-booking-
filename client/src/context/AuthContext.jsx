@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import api from '../services/api';
+import api, { setStoredTokens, clearStoredTokens } from '../services/api';
 
 const AuthContext = createContext(null);
 
@@ -24,12 +24,18 @@ export const AuthProvider = ({ children }) => {
 
   const login = async (credentials) => {
     const { data } = await api.post('/auth/login', credentials);
+    if (data?.accessToken || data?.refreshToken) {
+      setStoredTokens(data.accessToken, data.refreshToken);
+    }
     setUser(data.user);
     return data;
   };
 
   const register = async (payload) => {
     const { data } = await api.post('/auth/register', payload);
+    if (data?.accessToken || data?.refreshToken) {
+      setStoredTokens(data.accessToken, data.refreshToken);
+    }
     setUser(data.user);
     return data;
   };
@@ -38,6 +44,7 @@ export const AuthProvider = ({ children }) => {
     try {
       await api.post('/auth/logout');
     } finally {
+      clearStoredTokens();
       setUser(null);
     }
   };

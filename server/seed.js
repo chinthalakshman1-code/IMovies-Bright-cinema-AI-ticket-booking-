@@ -714,8 +714,10 @@ const COUPONS = [
   },
 ];
 
-const seedDatabase = async () => {
-  await connectDB();
+const seedDatabase = async ({ skipConnect = false, exitWhenDone = true } = {}) => {
+  if (!skipConnect) {
+    await connectDB();
+  }
   console.log('Seeding IMovies database...');
 
   // 1. Settings
@@ -1013,10 +1015,16 @@ const seedDatabase = async () => {
   }
 
   console.log('Seed completed successfully!');
-  process.exit(0);
+  if (exitWhenDone) {
+    process.exit(0);
+  }
 };
 
-seedDatabase().catch((err) => {
-  console.error('Seed failed:', err);
-  process.exit(1);
-});
+if (require.main === module) {
+  seedDatabase({ skipConnect: false, exitWhenDone: true }).catch((err) => {
+    console.error('Seed failed:', err);
+    process.exit(1);
+  });
+}
+
+module.exports = { seedDatabase };
